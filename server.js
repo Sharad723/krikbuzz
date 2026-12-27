@@ -1,7 +1,7 @@
 import express from 'express';import http from 'http';import crypto from 'crypto';
 import {WebSocketServer} from 'ws';import {DatabaseSync} from 'node:sqlite';
 const E=process.env;
-const db=new DatabaseSync(E.DB_FILE||'krikbuzz.db');
+const db=new DatabaseSync(E.DB_FILE||'/tmp/krikbuzz.db');
 db.exec('PRAGMA journal_mode=WAL;PRAGMA busy_timeout=5000');
 db.exec(`CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,email TEXT UNIQUE,name TEXT,hash TEXT,role TEXT);
 CREATE TABLE IF NOT EXISTS balls(seq INTEGER PRIMARY KEY,game INT,innings INT,data TEXT);
