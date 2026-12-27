@@ -1,0 +1,118 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Krikbuzz Live</title>
+<style>body{margin:0;background:#0d1511;color:#e8f0ec;font:16px system-ui}header{background:#20a760;color:#04140b;padding:14px;font-weight:700;display:flex;justify-content:space-between}
+main{max-width:720px;margin:auto;padding:10px}.c{background:#16211b;border-radius:14px;padding:14px;margin:10px 0}b.big{font-size:44px}small,em{color:#9db3a7}
+nav{display:flex;gap:4px}nav button{flex:1}button,input,select{font:inherit;padding:10px;border-radius:10px;border:1px solid #31453a;background:#16211b;color:inherit;min-width:0}
+[aria-selected=true],.go{background:#20a760;color:#04140b}form{display:flex;flex-wrap:wrap;gap:6px}input{flex:1}ul{list-style:none;padding:0}li{padding:8px 0;border-bottom:1px solid #26372e}[hidden]{display:none!important}
+#sq{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}#sq button{border-radius:20px;font-size:14px;cursor:pointer}.del{padding:2px 8px;margin-left:8px;font-size:13px;cursor:pointer}</style>
+<header><span>🏏 Krikbuzz Live</span><span id="net" role="status">Connecting…</span></header><main>
+<p id="msg" role="alert"></p>
+<section class="c" id="login"><h2>Log in to Krikbuzz Live</h2><form id="au"><input id="nm" aria-label="Name (sign up only)" placeholder="Name (sign up)"><input id="em" type="email" aria-label="Email" placeholder="Email" required><input id="pw" type="password" aria-label="Password" placeholder="Password" required><button name="login" class="go">Log in</button><button name="signup">Sign up</button></form><p>New here? Fill in your name and press Sign up.</p></section>
+<div id="app" hidden>
+<section class="c" aria-label="Scoreboard"><div id="sc">Loading score…</div></section>
+<nav role="tablist"></nav>
+<section id="Feed"><div class="c" id="sum" hidden></div><ul class="c" id="feed" aria-live="polite"><li>Waiting for the first ball…</li></ul></section>
+<section id="Predict" class="c" hidden><p id="next"></p><p id="lk" role="status"></p><p id="pst" role="status"></p><form id="pf"><select id="bk" aria-label="Runs in the over"><option>0-5<option>6-10<option>11+</select><button class="go" id="pb">Lock prediction</button></form><h3>Your predictions</h3><ul id="pl"></ul></section>
+<section id="Board" class="c" hidden><ul id="lb"></ul></section>
+<section id="Chat" class="c" hidden><button id="cc" type="button" hidden>🗑 Clear entire chat (admin)</button><ul id="cl"><li id="ce">No messages yet. Start the chat.</li></ul><form id="cf"><input id="ct" aria-label="Chat message" maxlength="300" placeholder="Say something"><button class="go">Send</button></form></section>
+<section id="Ask" class="c" hidden><form id="af"><input id="aq" aria-label="Your question" placeholder="Type your question"><button class="go">Ask</button></form><p>Or tap a question:</p><div id="sq"></div><p id="ans" aria-live="polite"></p></section><p><span id="who"></span> <button id="out">Log out</button></p></div></main>
+<script>
+const $=i=>document.getElementById(i),el=(t,x)=>{const e=document.createElement(t);e.textContent=x;return e};
+let token=localStorage.token,last=0,cur,balls=[],seen=new Set,uid=0,role='',open=null,mine=[],lastBowl=null;
+async function api(p,body,method){const r=await fetch('/api/'+p,{method:method||(body?'POST':'GET'),headers:{authorization:'Bearer '+token,...(body?{'content-type':'application/json'}:{})},body:body&&JSON.stringify(body)});const d=await r.json();if(r.status===401&&!p.startsWith('auth')){delete localStorage.token;delete localStorage.name;who()}if(!r.ok)throw Error(d.error);return d}
+const M='matches/demo/',fail=e=>$('msg').textContent=e.message;
+for(const n of['Feed','Predict','Board','Chat','Ask']){const b=el('button',n);b.role='tab';b.ariaSelected=n==='Feed';b.onclick=()=>{$('msg').textContent='';for(const x of document.querySelector('nav').children){x.ariaSelected=x===b;$(x.textContent).hidden=x!==b}if(n==='Board')board();if(n==='Predict'&&token)loadMine()};document.querySelector('nav').append(b)}
+function draw(){const b=cur,s=b.score;$('sc').replaceChildren(el('small',s.team+', innings '+b.innings),el('br',''),Object.assign(el('b',s.runs+'/'+s.wickets),{className:'big'}),el('span',' ('+s.overs+' ov)'),
+ el('div','Run rate '+s.runRate+(s.target?` · Target ${s.target} · Need ${s.need} off ${s.left}`:'')),el('div',`🏏 ${b.batter} & ${b.nonStriker} · 🎯 ${b.bowler}`));
+ $('feed').replaceChildren(...balls.map(x=>{const l=el('li',`${x.label}  ${x.bowler} to ${x.batter}, ${x.what}`);l.append(el('br',''),el('em',x.commentary));return l}));}
+const summary=()=>api(M+'summary').then(({summary:s})=>{$('sum').hidden=!s;if(s)$('sum').replaceChildren(el('b',s.title),...s.highlights.map(h=>el('div','• '+h)))}).catch(fail);
+const board=()=>api(M+'leaderboard').then(d=>$('lb').replaceChildren(...(d.leaderboard.length?d.leaderboard.map((u,i)=>el('li',`${i+1}. ${u.name}: ${u.points} pts`)):[el('li','No points yet. Make a prediction.')]))).catch(fail);
+const emptyLi=()=>{const l=el('li','No messages yet. Start the chat.');l.id='ce';return l};
+function refreshDel(){for(const li of $('cl').children){const b=li.querySelector('.del');if(b)b.hidden=!(role==='admin'||(uid&&+li.dataset.u===uid))}$('cc').hidden=role!=='admin'}
+const rm=id=>{$('m'+id)?.remove();if(!$('cl').children.length)$('cl').append(emptyLi())};
+const chat=m=>{if(seen.has(m.id))return;seen.add(m.id);$('ce')?.remove();const li=el('li',m.name+': '+m.text),b=el('button','🗑');
+ li.id='m'+m.id;li.dataset.u=m.user||0;b.type='button';b.className='del';b.hidden=true;b.title=b.ariaLabel='Delete message';
+ b.onclick=()=>{if(confirm('Delete this message permanently for everyone?'))api(M+'chat/'+m.id,null,'DELETE').then(()=>rm(m.id)).catch(fail)};
+ li.append(b);$('cl').append(li);refreshDel()};
+const loadChat=()=>api(M+'chat').then(d=>{$('cl').replaceChildren();seen.clear();d.messages.forEach(chat);if(!d.messages.length)$('cl').append(emptyLi());refreshDel()}).catch(fail);
+$('cc').onclick=()=>{if(confirm('Delete ALL chat messages permanently?'))api(M+'chat',null,'DELETE').catch(fail)};
+// predictions: the server says which over is open; the page never guesses
+function pred(){if(!open){$('next').textContent='Waiting for the match…';return}
+ const my=mine.find(p=>p.game===open.game&&p.innings===open.innings&&p.over===open.over);
+ $('next').textContent=`Open now: innings ${open.innings}, over ${open.over}. It locks the moment that over starts.`;
+ $('lk').textContent=lastBowl?`🔒 Innings ${lastBowl.innings}, over ${lastBowl.over} is being bowled: predictions for it are closed.`:'';
+ $('pst').textContent=my?`✅ Locked in: ${my.bucket} for innings ${open.innings}, over ${open.over}`:'';
+ $('bk').disabled=$('pb').disabled=!!my;
+ $('pl').replaceChildren(...(mine.length?mine.map(p=>el('li',`Innings ${p.innings}, over ${p.over}: ${p.bucket} → ${p.points==null?'waiting for the over to finish':'+'+p.points+' points'}`)):[el('li','No predictions yet.')]))}
+const loadMine=()=>api(M+'predictions/mine').then(d=>{open=d.open;mine=d.predictions;pred()}).catch(fail);
+let ws,heard=0;
+function connect(){const w=ws=new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/ws?matchId=demo&since=${last}`);heard=Date.now();
+ w.onopen=()=>{$('net').textContent='● Live';loadChat();if(token)loadMine();summary()};
+ w.onmessage=e=>{heard=Date.now();const m=JSON.parse(e.data);if(m.type==='chat')chat(m);if(m.type==='chat_deleted')rm(m.id);if(m.type==='chat_cleared'){seen.clear();$('cl').replaceChildren(emptyLi())}
+  if(m.type==='bowling'&&m.open){open=m.open;lastBowl=m;pred()}
+  if(m.type==='leaderboard'){board();if(token)loadMine()}
+  if(m.type==='commentary'){const x=balls.find(b=>b.seq===m.seq);if(x){x.commentary=m.text;draw()}}
+  if(m.type==='ball'&&m.seq>last){const changed=cur&&cur.innings!==m.innings;last=m.seq;cur=m;balls=[m,...balls].slice(0,30);draw();if(changed)summary()}};
+ w.onclose=()=>{if(w!==ws)return;$('net').textContent='Reconnecting…';heard=Date.now();setTimeout(()=>{if(w===ws)connect()},1000)}}
+// a phone can lose network without the socket closing, so reconnect after silence
+function reconnect(){if(!ws)return;const old=ws;old.onmessage=null;$('net').textContent='Reconnecting…';connect();old.close()}
+setInterval(()=>{if(Date.now()-heard>12000)reconnect()},2000);addEventListener('online',reconnect);
+// first load starts near the latest ball instead of replaying all history
+api('matches').then(d=>{last=Math.max(0,(d.matches[0].lastSeq||0)-30)}).catch(fail).finally(connect);
+function who(u){$('login').hidden=!!u;$('app').hidden=!u;$('who').textContent=u?'Logged in as '+u:''}who(localStorage.token&&localStorage.name);
+$('out').onclick=()=>{delete localStorage.token;delete localStorage.name;token='';uid=0;role='';mine=[];refreshDel();who()};
+if(token)api('auth/me').then(d=>{uid=d.user.id;role=d.user.role;refreshDel()}).catch(()=>{});
+$('au').onsubmit=async e=>{e.preventDefault();try{const d=await api('auth/'+e.submitter.name,{email:$('em').value,password:$('pw').value,name:$('nm').value});token=localStorage.token=d.token;who(localStorage.name=d.user.name);uid=d.user.id;role=d.user.role;refreshDel();loadMine();$('msg').textContent=''}catch(x){fail(x)}};
+const submit=(f,fn)=>$(f).onsubmit=async e=>{e.preventDefault();$('msg').textContent='';try{await fn()}catch(x){fail(x)}};
+submit('pf',async()=>{if(!open)throw Error('Match not ready yet');
+ try{await api(M+'predictions',{innings:open.innings,over:open.over,bucket:$('bk').value});$('msg').textContent='Prediction locked ✅'}finally{await loadMine()}});
+submit('cf',async()=>{await api(M+'chat',{text:$('ct').value});$('ct').value=''});
+submit('af',async()=>{$('ans').textContent='Checking…';$('ans').textContent=(await api(M+'ask',{question:$('aq').value})).answer});
+for(const t of['Who is the top scorer?','Who is the best bowler?','What is the score?','What is the run rate?','How many runs do they need?','How many fours?','How many sixes?']){
+ const b=el('button',t);b.type='button';b.onclick=()=>{$('aq').value=t;$('af').requestSubmit()};$('sq').append(b)}
+</script>
+<style>#over{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:10px}#over i{font-style:normal;min-width:34px;height:34px;border-radius:17px;display:grid;place-items:center;background:#2a3d32}
+#over .f{background:#2f7de1}#over .s{background:#8b4fd6}#over .w{background:#d64545}
+table{width:100%;border-collapse:collapse;margin-bottom:16px;font-size:14px}th,td{padding:6px 4px;text-align:right;border-bottom:1px solid #26372e}th:first-child,td:first-child{text-align:left}</style>
+<script>
+(()=>{
+const nav=document.querySelector('nav'),tab=el('button','Card'),box=el('section','');
+box.id='Card';box.className='c';box.hidden=true;box.textContent='Loading scorecard…';
+$('Feed').before(box);tab.role='tab';tab.ariaSelected=false;nav.append(tab);
+tab.onclick=()=>{for(const x of nav.children){x.ariaSelected=x===tab;$(x.textContent).hidden=x!==tab}card()};
+const table=(head,rows)=>{const t=el('table','');for(const r of[head,...rows]){const tr=t.insertRow();for(const v of r)tr.append(el(r===head?'th':'td',v))}return t};
+async function card(){
+ try{const now=cur;if(!now)return;
+  const d=await api(M+'balls?since='+Math.max(0,now.seq-150)),bat={},bowl={};
+  for(const b of d.balls.filter(x=>x.game===now.game&&x.innings===now.innings)){
+   const p=bat[b.batter]??={r:0,b:0,f:0,s:0,out:''};p.r+=b.off;if(b.extra!=='wide')p.b++;if(b.off===4)p.f++;if(b.off===6)p.s++;if(b.wicket)p.out=' (out)';
+   const w=bowl[b.bowler]??={l:0,r:0,w:0};if(!b.extra)w.l++;w.r+=b.runs;if(b.wicket)w.w++}
+  box.replaceChildren(el('h3',now.score.team+' '+now.score.runs+'/'+now.score.wickets),
+   table(['Batter','R','B','4s','6s','SR'],Object.entries(bat).map(([n,p])=>[n+p.out,p.r,p.b,p.f,p.s,p.b?(p.r*100/p.b).toFixed(1):'0.0'])),
+   table(['Bowler','O','R','W'],Object.entries(bowl).map(([n,w])=>[n,Math.floor(w.l/6)+'.'+w.l%6,w.r,w.w])))
+ }catch(e){fail(e)}}
+const base=draw;
+draw=function(){base();
+ const s=cur.score,row=el('div','');row.id='over';row.append(el('small','This over:'));
+ for(const b of balls.filter(x=>x.game===cur.game&&x.innings===cur.innings&&x.over===cur.over).reverse()){
+  const i=el('i',b.wicket?'W':b.extra?(b.extra==='wide'?'Wd':'Nb'):b.off);i.className=b.wicket?'w':b.off===4?'f':b.off===6?'s':'';row.append(i)}
+ $('sc').append(row);
+ if(s.target&&s.need>0&&s.left>0)$('sc').append(el('div','Required run rate '+(s.need*6/s.left).toFixed(2)));
+ if(!box.hidden)card()};
+if(cur)draw();
+})();
+</script>
+<script>
+(()=>{
+const live=el('div','Next ball aa rahi hai…');live.setAttribute('role','status');
+live.style.cssText='margin-top:12px;padding:10px;border-radius:10px;background:#22352a;font-weight:700';
+$('sc').after(live);
+let hooked,timer;
+setInterval(()=>{if(!ws||ws===hooked)return;hooked=ws;
+ ws.addEventListener('message',e=>{const m=JSON.parse(e.data);
+  if(m.type==='bowling'){clearTimeout(timer);live.textContent=`🏃 ${m.bowler} bowling karne aa rahe hain…`;
+   timer=setTimeout(()=>live.textContent=`🏏 ${m.batter} ne shot khela…`,2500)}
+  if(m.type==='ball'){clearTimeout(timer);live.textContent=m.wicket?`❌ OUT! ${m.batter}`:m.extra?`⚠️ ${m.extra}, 1 extra run`:m.off===4?'🔵 CHAUKA! 4 run':m.off===6?'🟣 CHHAKKA! 6 run':`✅ ${m.what}`}
+ })},300);
+})();
+</script>
+</html>
