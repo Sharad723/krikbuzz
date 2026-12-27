@@ -191,7 +191,6 @@ if(E.REDIS_URL){const{createClient}=await import('redis');pub=createClient({url:
   if(got){takeOver();leader=true}else if(await pub.get('krik:leader')===ID)await pub.pExpire('krik:leader',8000);else leader=false};
  await elect();setInterval(()=>elect().catch(console.error),2000)}
 setInterval(()=>{if(leader)nextBall()},BALL_MS);if(leader)nextBall();
-server.listen(E.PORT||3000,()=>console.log('Krikbuzz on',E.PORT||3000));
 if(!E.VERCEL){
   server.listen(E.PORT||3000,()=>console.log('Krikbuzz on',E.PORT||3000));
 }
