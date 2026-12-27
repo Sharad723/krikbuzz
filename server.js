@@ -1,3 +1,6 @@
+import path from 'path';
+import { fileURLToPath } from 'url';
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 import express from 'express';import http from 'http';import crypto from 'crypto';
 import {WebSocketServer} from 'ws';import {DatabaseSync} from 'node:sqlite';
 const E=process.env;
@@ -105,7 +108,10 @@ async function aiLines(facts){const out=await llm('Rewrite each of these 3 crick
   return a.length===3&&a.every((x,i)=>nums(x)===nums(facts[i]))?a:facts}catch{return facts}}
 
 // ---- API
-const app=express();app.use(express.json({limit:'10kb'}));app.use(express.static('public'));
+const app=express();
+app.use(express.json({limit:'10kb'}));
+app.use(express.static(path.join(__dirname,'public')));
+app.get('/',(req,res)=>res.sendFile(path.join(__dirname,'public','index.html')));
 const h=f=>(req,res,next)=>Promise.resolve(f(req,res)).catch(next);
 const bad=(res,c,error)=>res.status(c).json({error});
 app.get('/api/health',(q_,res)=>res.json({status:'ok'}));
@@ -186,3 +192,7 @@ if(E.REDIS_URL){const{createClient}=await import('redis');pub=createClient({url:
  await elect();setInterval(()=>elect().catch(console.error),2000)}
 setInterval(()=>{if(leader)nextBall()},BALL_MS);if(leader)nextBall();
 server.listen(E.PORT||3000,()=>console.log('Krikbuzz on',E.PORT||3000));
+if(!E.VERCEL){
+  server.listen(E.PORT||3000,()=>console.log('Krikbuzz on',E.PORT||3000));
+}
+export default app;
